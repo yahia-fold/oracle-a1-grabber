@@ -1,8 +1,8 @@
 name: grab-a1
 
 on:
-  schedule:
-    - cron: '*/10 * * * *'
+  # Single trigger source: cron-job.org calls workflow_dispatch every 15 minutes.
+  # The native schedule is deliberately removed so two triggers cannot overlap.
   workflow_dispatch:
 
 concurrency:
@@ -37,7 +37,7 @@ jobs:
           OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
           OCI_REGION: ${{ secrets.OCI_REGION }}
           OCI_IMAGE_ID: ${{ secrets.OCI_IMAGE_ID }}
-        run: python grab_a1.py --poll 90 --max-minutes 8 --fallback-after 20
+        run: python grab_a1.py --poll 120 --max-minutes 8 --attempts 3
 
       - name: Record state
         if: always()
