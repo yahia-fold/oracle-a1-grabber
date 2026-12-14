@@ -44,12 +44,20 @@ jobs:
         run: |
           git config user.name "grab-a1 bot"
           git config user.email "grab-a1@users.noreply.github.com"
-          git add state.json grab.log || true
+          cp state.json /tmp/state.json 2>/dev/null || true
+          git fetch origin main || true
+          git reset --hard origin/main || true
+          cp /tmp/state.json state.json 2>/dev/null || true
+          git add state.json || true
           git commit -m "state: $(date -u +%FT%TZ)" || echo "no change to commit"
           for i in 1 2 3; do
-            git pull --rebase --autostash origin main || true
             if git push origin main; then echo "state pushed"; break; fi
             sleep 5
+            git fetch origin main || true
+            git reset --hard origin/main || true
+            cp /tmp/state.json state.json 2>/dev/null || true
+            git add state.json || true
+            git commit -m "state retry $(date -u +%FT%TZ)" || true
           done
 
       - name: Announce the instance
@@ -61,7 +69,10 @@ jobs:
           import json, os, subprocess
           if not os.path.exists("state.json"):
               raise SystemExit(0)
-          st = json.load(open("state.json"))
+          try:
+              st = json.load(open("state.json"))
+          except Exception:
+              raise SystemExit(0)
           if st.get("status") not in ("running", "exists"):
               raise SystemExit(0)
           ip = st.get("public_ip")
