@@ -15,6 +15,10 @@ SSH_KEYS = (
 )
 SHAPE = "VM.Standard.A1.Flex"
 BOOT_GB = 50
+# Hard Always Free guard: the only shapes/sizes this script will ever launch.
+# Anything else exits without calling LaunchInstance, so even an edited workflow
+# cannot start a paid resource.
+ALLOWED_SHAPES = {"VM.Standard.A1.Flex": {(2, 12), (1, 6)}}
 STATE = "state.json"
 LOG = "grab.log"
 
@@ -134,6 +138,10 @@ def main():
 
     while time.time() < deadline:
         ocpus, mem = (2, 12) if attempt < args.fallback_after else (1, 6)
+        if SHAPE not in ALLOWED_SHAPES or (int(ocpus), int(mem)) not in ALLOWED_SHAPES[SHAPE]:
+            log(f"REFUSING shape {SHAPE} {ocpus}/{mem}: Always Free only, nothing launched")
+            save_state(status="refused_paid_shape")
+            return 3
         ad = ads[attempt % len(ads)]
         attempt += 1
         try:
