@@ -46,7 +46,11 @@ jobs:
           git config user.email "grab-a1@users.noreply.github.com"
           git add state.json grab.log || true
           git commit -m "state: $(date -u +%FT%TZ)" || echo "no change to commit"
-          git push || echo "push skipped"
+          for i in 1 2 3; do
+            git pull --rebase --autostash origin main || true
+            if git push origin main; then echo "state pushed"; break; fi
+            sleep 5
+          done
 
       - name: Announce the instance
         if: always()
