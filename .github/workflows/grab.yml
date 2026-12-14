@@ -43,34 +43,30 @@ jobs:
           git config user.name "grab-a1 bot"
           git config user.email "grab-a1@users.noreply.github.com"
           git add state.json grab.log || true
-          git commit -m "state: $(date -u +%FT%TZ)" || echo "no change"
-          git push || echo "push failed"
+          git commit -m "state: $(date -u +%FT%TZ)" || echo "no change to commit"
+          git push || echo "push skipped"
 
       - name: Announce the instance
         if: always()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if [ -f state.json ] && grep -q '"status": "running"' state.json; then
-            IP=$(python3 -c "import json;print(json.load(open('state.json')).get('public_ip',''))")
-            if [ -n "$IP" ] && ! gh issue list --state open --search "instance is RUNNING" | grep -q RUNNING; then
-              gh issue create --title "A1 instance is RUNNING ($IP)" \
-                --body "The Always Free Ampere A1 instance is up.
-
-Public IP: $IP
-SSH: ssh -i <your key> ubuntu@$IP (port 22)
-Keys authorized: videobox@instinct and yahia-termius
-
-State file: state.json"
-            fi
-          fi
-
-      - name: Announce a running instance that was already there
-        if: always()
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          if [ -f state.json ] && grep -q '"status": "exists"' state.json; then
-            IP=$(python3 -c "import json;print(json.load(open('state.json')).get('public_ip',''))")
-            echo "instance already exists at $IP"
-          fi
+          python3 - <<'PY'
+          import json, os, subprocess
+          if not os.path.exists("state.json"):
+              raise SystemExit(0)
+          st = json.load(open("state.json"))
+          if st.get("status") not in ("running", "exists"):
+              raise SystemExit(0)
+          ip = st.get("public_ip")
+          if not ip:
+              raise SystemExit(0)
+          existing = subprocess.run(["gh", "issue", "list", "--state", "open", "--search", "A1 instance is RUNNING"],
+                                    capture_output=True, text=True).stdout
+          if "RUNNING" in existing:
+              print("issue already open for", ip)
+              raise SystemExit(0)
+          body = "Public IP: " + ip + "\n\nSSH: ssh -i <your key> ubuntu@" + ip + " (port 22)\n\nKeys authorized: videobox@instinct and yahia-termius\n\nShape: " + str(st.get("ocpus")) + " OCPU / " + str(st.get("memory")) + " GB, AD " + str(st.get("ad"))
+          subprocess.run(["gh", "issue", "create", "--title", "A1 instance is RUNNING (" + ip + ")", "--body", body], check=False)
+          print("opened issue for", ip)
+          PY
