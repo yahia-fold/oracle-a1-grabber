@@ -1,0 +1,76 @@
+name: grab-a1
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: grab-a1
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  grab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install OCI SDK
+        run: pip install --quiet oci
+
+      - name: Try to grab Always Free A1 capacity
+        env:
+          OCI_PRIVATE_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
+          OCI_USER: ${{ secrets.OCI_USER }}
+          OCI_TENANCY: ${{ secrets.OCI_TENANCY }}
+          OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
+          OCI_REGION: ${{ secrets.OCI_REGION }}
+          OCI_IMAGE_ID: ${{ secrets.OCI_IMAGE_ID }}
+        run: python grab_a1.py --poll 90 --max-minutes 8 --fallback-after 20
+
+      - name: Record state
+        if: always()
+        run: |
+          git config user.name "grab-a1 bot"
+          git config user.email "grab-a1@users.noreply.github.com"
+          git add state.json grab.log || true
+          git commit -m "state: $(date -u +%FT%TZ)" || echo "no change"
+          git push || echo "push failed"
+
+      - name: Announce the instance
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -f state.json ] && grep -q '"status": "running"' state.json; then
+            IP=$(python3 -c "import json;print(json.load(open('state.json')).get('public_ip',''))")
+            if [ -n "$IP" ] && ! gh issue list --state open --search "instance is RUNNING" | grep -q RUNNING; then
+              gh issue create --title "A1 instance is RUNNING ($IP)" \
+                --body "The Always Free Ampere A1 instance is up.
+
+Public IP: $IP
+SSH: ssh -i <your key> ubuntu@$IP (port 22)
+Keys authorized: videobox@instinct and yahia-termius
+
+State file: state.json"
+            fi
+          fi
+
+      - name: Announce a running instance that was already there
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -f state.json ] && grep -q '"status": "exists"' state.json; then
+            IP=$(python3 -c "import json;print(json.load(open('state.json')).get('public_ip',''))")
+            echo "instance already exists at $IP"
+          fi
