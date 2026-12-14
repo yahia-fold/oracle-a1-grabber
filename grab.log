@@ -1,0 +1,8 @@
+2026-12-14T18:31:34.994297Z start: ads=['SDWe:EU-FRANKFURT-1-AD-1', 'SDWe:EU-FRANKFURT-1-AD-2', 'SDWe:EU-FRANKFURT-1-AD-3'] poll=90s window=8min
+2026-12-14T18:31:36.067961Z out of capacity ad=SDWe:EU-FRANKFURT-1-AD-1 shape=2/12 (attempt 1)
+2026-12-14T18:33:07.257682Z out of capacity ad=SDWe:EU-FRANKFURT-1-AD-2 shape=2/12 (attempt 2)
+2026-12-14T18:34:38.350849Z out of capacity ad=SDWe:EU-FRANKFURT-1-AD-3 shape=2/12 (attempt 3)
+2026-12-14T18:36:09.369181Z out of capacity ad=SDWe:EU-FRANKFURT-1-AD-1 shape=2/12 (attempt 4)
+2026-12-14T18:37:40.641935Z out of capacity ad=SDWe:EU-FRANKFURT-1-AD-2 shape=2/12 (attempt 5)
+2026-12-14T18:39:11.788166Z out of capacity ad=SDWe:EU-FRANKFURT-1-AD-3 shape=2/12 (attempt 6)
+2026-12-14T18:40:41.788837Z window closed after 6 attempts
