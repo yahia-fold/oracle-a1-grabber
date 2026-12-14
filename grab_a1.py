@@ -114,14 +114,30 @@ def public_ip(cfg, compartment, instance_id):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--poll", type=int, default=90)
+    ap.add_argument("--poll", type=int, default=120)
     ap.add_argument("--max-minutes", type=int, default=8)
-    ap.add_argument("--fallback-after", type=int, default=20)
+    ap.add_argument("--attempts", type=int, default=3)
     args = ap.parse_args()
 
     cfg = config()
     compartment = cfg["tenancy"]
     comp = oci.core.ComputeClient(cfg)
+
+    prev = {}
+    if os.path.exists(STATE):
+        try:
+            prev = json.load(open(STATE))
+        except Exception:
+            prev = {}
+    paused_until = prev.get("paused_until")
+    if paused_until:
+        try:
+            until = datetime.datetime.fromisoformat(paused_until.replace("Z", "+00:00"))
+            if until > datetime.datetime.now(datetime.timezone.utc):
+                log(f"paused until {paused_until} after repeated rate limiting - no API calls this run")
+                return 0
+        except Exception:
+            pass
 
     existing = [i for i in comp.list_instances(compartment).data
                 if i.lifecycle_state not in ("TERMINATED", "TERMINATING")]
@@ -140,7 +156,7 @@ def main():
     attempt = 0
     log(f"start: ads={ads} poll={args.poll}s window={args.max_minutes}min")
 
-    while time.time() < deadline:
+    while attempt < args.attempts and time.time() < deadline:
         ocpus, mem = SHAPE_PLAN[attempt % len(SHAPE_PLAN)]
         if SHAPE not in ALLOWED_SHAPES or (int(ocpus), int(mem)) not in ALLOWED_SHAPES[SHAPE]:
             log(f"REFUSING shape {SHAPE} {ocpus}/{mem}: Always Free only, nothing launched")
@@ -180,13 +196,20 @@ def main():
             msg = (e.message or "")
             code = e.status
             if code == 429 or "TooManyRequests" in str(e.code):
-                log("RATE LIMITED (429) - stopping this run")
-                save_state(status="rate_limited", attempts=attempt)
-                time.sleep(300)
+                streak = int(prev.get("rate_limit_streak", 0)) + 1
+                paused_until = None
+                if streak >= 2:
+                    paused_until = (datetime.datetime.utcnow() + datetime.timedelta(hours=6)).isoformat() + "Z"
+                    log(f"RATE LIMITED (429) twice in a row - pausing until {paused_until}")
+                else:
+                    log("RATE LIMITED (429) - stopping this run, next attempt no sooner than 30 minutes")
+                save_state(status="rate_limited", attempts=attempt,
+                           rate_limit_streak=streak, paused_until=paused_until)
                 return 0
             if "capacity" in msg.lower() or "OutOfHostCapacity" in str(e.code):
                 log(f"out of capacity ad={ad} shape={ocpus}/{mem} (attempt {attempt})")
-                save_state(status="waiting_capacity", attempts=attempt, last_ad=ad)
+                save_state(status="waiting_capacity", attempts=attempt, last_ad=ad,
+                           rate_limit_streak=0, paused_until=None)
             elif code == 500:
                 log(f"500 from OCI ad={ad}: {msg[:120]}")
                 save_state(status="server_error", attempts=attempt)
@@ -198,7 +221,7 @@ def main():
                     return 2
         time.sleep(args.poll)
     log(f"window closed after {attempt} attempts")
-    save_state(status="waiting_capacity", attempts=attempt)
+    save_state(status="waiting_capacity", attempts=attempt, rate_limit_streak=0, paused_until=None)
     return 0
 
 
