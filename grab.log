@@ -14,3 +14,8 @@
 2026-12-14T19:27:04.893647Z out of capacity ad=SDWe:EU-FRANKFURT-1-AD-2 shape=2/12 (attempt 5)
 2026-12-14T19:28:36.027368Z out of capacity ad=SDWe:EU-FRANKFURT-1-AD-3 shape=2/12 (attempt 6)
 2026-12-14T19:30:06.027979Z window closed after 6 attempts
+2026-12-14T19:40:39.163227Z start: ads=['SDWe:EU-FRANKFURT-1-AD-1', 'SDWe:EU-FRANKFURT-1-AD-2', 'SDWe:EU-FRANKFURT-1-AD-3'] poll=90s window=8min
+2026-12-14T19:40:40.367976Z out of capacity ad=SDWe:EU-FRANKFURT-1-AD-1 shape=2/12 (attempt 1)
+2026-12-14T19:42:11.788532Z out of capacity ad=SDWe:EU-FRANKFURT-1-AD-2 shape=2/12 (attempt 2)
+2026-12-14T19:43:42.866983Z out of capacity ad=SDWe:EU-FRANKFURT-1-AD-3 shape=2/12 (attempt 3)
+2026-12-14T19:45:13.322467Z RATE LIMITED (429) - stopping this run
