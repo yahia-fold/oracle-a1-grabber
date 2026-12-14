@@ -18,7 +18,11 @@ BOOT_GB = 50
 # Hard Always Free guard: the only shapes/sizes this script will ever launch.
 # Anything else exits without calling LaunchInstance, so even an edited workflow
 # cannot start a paid resource.
-ALLOWED_SHAPES = {"VM.Standard.A1.Flex": {(2, 12), (1, 6)}}
+# Every combination below sits inside the Always Free envelope: at most 2 OCPUs
+# and at most 12 GB, so 1,500 OCPU-hours and 9,000 GB-hours a month are never
+# exceeded even if the instance runs 24/7.
+SHAPE_PLAN = [(2, 12), (1, 6), (2, 6), (1, 12), (1, 4)]
+ALLOWED_SHAPES = {"VM.Standard.A1.Flex": set(SHAPE_PLAN)}
 STATE = "state.json"
 LOG = "grab.log"
 
@@ -137,7 +141,7 @@ def main():
     log(f"start: ads={ads} poll={args.poll}s window={args.max_minutes}min")
 
     while time.time() < deadline:
-        ocpus, mem = (2, 12) if attempt < args.fallback_after else (1, 6)
+        ocpus, mem = SHAPE_PLAN[attempt % len(SHAPE_PLAN)]
         if SHAPE not in ALLOWED_SHAPES or (int(ocpus), int(mem)) not in ALLOWED_SHAPES[SHAPE]:
             log(f"REFUSING shape {SHAPE} {ocpus}/{mem}: Always Free only, nothing launched")
             save_state(status="refused_paid_shape")
