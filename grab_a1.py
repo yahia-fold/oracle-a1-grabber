@@ -177,31 +177,36 @@ def main():
                 log(f"instance appeared mid-run: {live[0].id} state={live[0].lifecycle_state} ip={ip}")
                 save_state(status="exists", instance_id=live[0].id, public_ip=ip)
                 return 0
-        # Ask Oracle whether this exact shape has host capacity before launching.
-        try:
-            report = comp.create_compute_capacity_report(
-                oci.core.models.CreateComputeCapacityReportDetails(
-                    compartment_id=compartment, availability_domain=ad,
-                    shape_availabilities=[oci.core.models.CreateCapacityReportShapeAvailabilityDetails(
-                        instance_shape=SHAPE,
-                        instance_shape_config=oci.core.models.CapacityReportInstanceShapeConfig(
-                            ocpus=ocpus, memory_in_gbs=mem))]))
-            status = None
-            for sa in (report.data.shape_availabilities or []):
-                status = getattr(sa, "availability_status", None)
-            if status and status != "AVAILABLE":
-                log(f"capacity report {status} ad={ad} shape={ocpus}/{mem} - launch skipped")
-                save_state(status="waiting_capacity", attempts=attempt, last_ad=ad,
-                           rate_limit_streak=0, paused_until=None)
-                time.sleep(args.poll)
-                continue
-        except oci.exceptions.ServiceError as e:
-            if e.status == 429:
-                log("RATE LIMITED (429) on capacity report - stopping this run")
-                save_state(status="rate_limited", attempts=attempt,
-                           rate_limit_streak=int(prev.get("rate_limit_streak", 0)) + 1)
-                return 0
-            log(f"capacity report error {e.status} {e.code} - falling through to launch")
+        # Hedge: pre-check capacity on every attempt except the last, which
+        # launches blind so a pessimistic estimate cannot cost us the run.
+        if attempt < args.attempts:
+            # Ask Oracle whether this exact shape has host capacity before launching.
+            try:
+                report = comp.create_compute_capacity_report(
+                    oci.core.models.CreateComputeCapacityReportDetails(
+                        compartment_id=compartment, availability_domain=ad,
+                        shape_availabilities=[oci.core.models.CreateCapacityReportShapeAvailabilityDetails(
+                            instance_shape=SHAPE,
+                            instance_shape_config=oci.core.models.CapacityReportInstanceShapeConfig(
+                                ocpus=ocpus, memory_in_gbs=mem))]))
+                status = None
+                for sa in (report.data.shape_availabilities or []):
+                    status = getattr(sa, "availability_status", None)
+                if status and status != "AVAILABLE":
+                    log(f"capacity report {status} ad={ad} shape={ocpus}/{mem} - launch skipped")
+                    save_state(status="waiting_capacity", attempts=attempt, last_ad=ad,
+                               rate_limit_streak=0, paused_until=None)
+                    time.sleep(args.poll)
+                    continue
+            except oci.exceptions.ServiceError as e:
+                if e.status == 429:
+                    log("RATE LIMITED (429) on capacity report - stopping this run")
+                    save_state(status="rate_limited", attempts=attempt,
+                               rate_limit_streak=int(prev.get("rate_limit_streak", 0)) + 1)
+                    return 0
+                log(f"capacity report error {e.status} {e.code} - falling through to launch")
+        else:
+            log(f"last attempt {attempt}: capacity report skipped, launching blind")
         try:
             details = oci.core.models.LaunchInstanceDetails(
                 # fault_domain deliberately unset: Oracle's own capacity error tells
