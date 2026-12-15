@@ -182,7 +182,7 @@ def main():
             report = comp.create_compute_capacity_report(
                 oci.core.models.CreateComputeCapacityReportDetails(
                     compartment_id=compartment, availability_domain=ad,
-                    shape_availabilities=[oci.core.models.CapacityReportShapeAvailabilityDetails(
+                    shape_availabilities=[oci.core.models.CreateCapacityReportShapeAvailabilityDetails(
                         instance_shape=SHAPE,
                         instance_shape_config=oci.core.models.CapacityReportInstanceShapeConfig(
                             ocpus=ocpus, memory_in_gbs=mem))]))
