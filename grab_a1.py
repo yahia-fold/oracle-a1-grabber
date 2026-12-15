@@ -112,6 +112,29 @@ def public_ip(cfg, compartment, instance_id):
     return None
 
 
+def attempt_plan(cursor, attempt, n_ads, n_shapes):
+    """Choose (shape_index, ad_index) for a 1-based attempt in one run.
+
+    cursor advances by exactly 1 per run and is persisted in state.json, so the
+    plan continues across runs instead of restarting at index 0 every time.
+
+    - Shapes step by 2 per attempt and wrap, so the attempts inside a run cover
+      different shapes and the LAST attempt (the blind launch) always takes
+      SHAPE_PLAN[cursor % n_shapes].
+    - The AD block advances once every n_shapes/2 runs, and each run offsets it
+      by the attempt number, so every run still touches every availability
+      domain while the blind attempt walks shape 0..n_shapes-1, changing domain
+      every n_shapes/2 runs.
+
+    Result: all n_shapes x n_ads shape/domain combinations are attempted within
+    n_shapes * n_ads runs, and the blind attempt alone covers all of them too.
+    """
+    block = cursor // max(1, n_shapes // 2)
+    shape_index = (cursor + 2 * attempt) % n_shapes
+    ad_index = (block + attempt - 1) % n_ads
+    return shape_index, ad_index
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--poll", type=int, default=120)
@@ -133,6 +156,7 @@ def main():
             prev = json.load(open(STATE))
         except Exception:
             prev = {}
+    cursor = int(prev.get("cursor", 0) or 0)
     paused_until = prev.get("paused_until")
     if paused_until:
         try:
@@ -158,15 +182,17 @@ def main():
     subnet_id = ensure_network(cfg, compartment)
     deadline = time.time() + args.max_minutes * 60
     attempt = 0
-    log(f"start: ads={ads} poll={args.poll}s window={args.max_minutes}min")
+    save_state(cursor=cursor + 1)  # advance once per run, survives later saves
+    log(f"start: ads={ads} cursor={cursor} poll={args.poll}s window={args.max_minutes}min")
 
     while attempt < args.attempts and time.time() < deadline:
-        ocpus, mem = SHAPE_PLAN[attempt % len(SHAPE_PLAN)]
+        shape_index, ad_index = attempt_plan(cursor, attempt + 1, len(ads), len(SHAPE_PLAN))
+        ocpus, mem = SHAPE_PLAN[shape_index]
         if SHAPE not in ALLOWED_SHAPES or (int(ocpus), int(mem)) not in ALLOWED_SHAPES[SHAPE]:
             log(f"REFUSING shape {SHAPE} {ocpus}/{mem}: Always Free only, nothing launched")
             save_state(status="refused_paid_shape")
             return 3
-        ad = ads[attempt % len(ads)]
+        ad = ads[ad_index]
         attempt += 1
         # Duplicate guard: if an instance appeared (another run, or a retry), stop.
         if attempt > 1:
@@ -254,6 +280,7 @@ def main():
             if "capacity" in msg.lower() or "OutOfHostCapacity" in str(e.code):
                 log(f"out of capacity ad={ad} shape={ocpus}/{mem} (attempt {attempt})")
                 save_state(status="waiting_capacity", attempts=attempt, last_ad=ad,
+                           last_shape=f"{ocpus}/{mem}", cursor=cursor + 1,
                            rate_limit_streak=0, paused_until=None)
             elif code == 500:
                 log(f"500 from OCI ad={ad}: {msg[:120]}")
