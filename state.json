@@ -1,8 +1,8 @@
 {
-  "status": "rate_limited",
-  "attempts": 1,
+  "status": "waiting_capacity",
+  "attempts": 3,
   "last_ad": "SDWe:EU-FRANKFURT-1-AD-3",
-  "updated_at": "2026-12-15T06:00:53.146013Z",
-  "rate_limit_streak": 1,
+  "updated_at": "2026-12-15T06:21:36.182802Z",
+  "rate_limit_streak": 0,
   "paused_until": null
 }
