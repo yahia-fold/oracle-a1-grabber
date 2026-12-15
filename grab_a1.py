@@ -21,7 +21,7 @@ BOOT_GB = 50
 # Every combination below sits inside the Always Free envelope: at most 2 OCPUs
 # and at most 12 GB, so 1,500 OCPU-hours and 9,000 GB-hours a month are never
 # exceeded even if the instance runs 24/7.
-SHAPE_PLAN = [(2, 12), (1, 6), (2, 6), (1, 12), (1, 4)]
+SHAPE_PLAN = [(2, 12), (1, 6), (1, 4), (1, 2), (2, 6), (1, 12)]
 ALLOWED_SHAPES = {"VM.Standard.A1.Flex": set(SHAPE_PLAN)}
 STATE = "state.json"
 LOG = "grab.log"
@@ -121,7 +121,11 @@ def main():
 
     cfg = config()
     compartment = cfg["tenancy"]
-    comp = oci.core.ComputeClient(cfg)
+    # One attempt must mean exactly one HTTP call: no SDK retry stacking.
+    no_retry = oci.retry.NoneRetryStrategy()
+    comp = oci.core.ComputeClient(cfg, retry_strategy=no_retry)
+    net_client = oci.core.VirtualNetworkClient(cfg, retry_strategy=no_retry)
+    id_client = oci.identity.IdentityClient(cfg, retry_strategy=no_retry)
 
     prev = {}
     if os.path.exists(STATE):
@@ -164,8 +168,44 @@ def main():
             return 3
         ad = ads[attempt % len(ads)]
         attempt += 1
+        # Duplicate guard: if an instance appeared (another run, or a retry), stop.
+        if attempt > 1:
+            live = [i for i in comp.list_instances(compartment).data
+                    if i.lifecycle_state not in ("TERMINATED", "TERMINATING")]
+            if live:
+                ip = public_ip(cfg, compartment, live[0].id)
+                log(f"instance appeared mid-run: {live[0].id} state={live[0].lifecycle_state} ip={ip}")
+                save_state(status="exists", instance_id=live[0].id, public_ip=ip)
+                return 0
+        # Ask Oracle whether this exact shape has host capacity before launching.
+        try:
+            report = comp.create_compute_capacity_report(
+                oci.core.models.CreateComputeCapacityReportDetails(
+                    compartment_id=compartment, availability_domain=ad,
+                    shape_availabilities=[oci.core.models.CapacityReportShapeAvailabilityDetails(
+                        instance_shape=SHAPE,
+                        instance_shape_config=oci.core.models.CapacityReportInstanceShapeConfig(
+                            ocpus=ocpus, memory_in_gbs=mem))]))
+            status = None
+            for sa in (report.data.shape_availabilities or []):
+                status = getattr(sa, "availability_status", None)
+            if status and status != "AVAILABLE":
+                log(f"capacity report {status} ad={ad} shape={ocpus}/{mem} - launch skipped")
+                save_state(status="waiting_capacity", attempts=attempt, last_ad=ad,
+                           rate_limit_streak=0, paused_until=None)
+                time.sleep(args.poll)
+                continue
+        except oci.exceptions.ServiceError as e:
+            if e.status == 429:
+                log("RATE LIMITED (429) on capacity report - stopping this run")
+                save_state(status="rate_limited", attempts=attempt,
+                           rate_limit_streak=int(prev.get("rate_limit_streak", 0)) + 1)
+                return 0
+            log(f"capacity report error {e.status} {e.code} - falling through to launch")
         try:
             details = oci.core.models.LaunchInstanceDetails(
+                # fault_domain deliberately unset: Oracle's own capacity error tells
+                # you to retry without one, so let Oracle pick.
                 compartment_id=compartment, availability_domain=ad,
                 display_name="videobox", shape=SHAPE,
                 shape_config=oci.core.models.LaunchInstanceShapeConfigDetails(
