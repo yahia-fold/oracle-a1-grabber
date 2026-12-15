@@ -37,6 +37,8 @@ jobs:
           OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
           OCI_REGION: ${{ secrets.OCI_REGION }}
           OCI_IMAGE_ID: ${{ secrets.OCI_IMAGE_ID }}
+          OCI_CLI_MAX_RETRIES: '0'
+          OCI_PYTHON_SDK_NO_RETRY: '1'
         run: python grab_a1.py --poll 120 --max-minutes 8 --attempts 3
 
       - name: Record state
