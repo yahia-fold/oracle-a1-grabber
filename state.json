@@ -2,9 +2,9 @@
   "status": "waiting_capacity",
   "attempts": 3,
   "last_ad": "SDWe:EU-FRANKFURT-1-AD-3",
-  "updated_at": "2026-12-15T19:21:39.032200Z",
+  "updated_at": "2026-12-15T19:36:36.722022Z",
   "rate_limit_streak": 0,
   "paused_until": null,
-  "cursor": 1,
-  "last_shape": "2/12"
+  "cursor": 2,
+  "last_shape": "1/6"
 }
